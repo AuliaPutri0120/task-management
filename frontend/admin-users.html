@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kelola User - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <div class="page-header">
+            <h1>Kelola User</h1>
+        </div>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <form id="filter-form" class="toolbar">
+            <input type="search" id="f-search" placeholder="Cari nama atau email...">
+            <select id="f-role">
+                <option value="">Semua peran</option>
+                <option value="USER">USER</option>
+                <option value="ADMIN">ADMIN</option>
+            </select>
+            <select id="f-active">
+                <option value="">Semua status</option>
+                <option value="true">Aktif</option>
+                <option value="false">Nonaktif</option>
+            </select>
+            <select id="f-sort-by">
+                <option value="created_at">Urut: Bergabung</option>
+                <option value="name">Urut: Nama</option>
+            </select>
+            <select id="f-sort-order">
+                <option value="desc">Menurun</option>
+                <option value="asc">Menaik</option>
+            </select>
+            <button type="submit" class="btn btn-light">Terapkan</button>
+        </form>
+
+        <section class="panel">
+            <p id="loading" class="muted">Memuat data...</p>
+            <div class="table-wrap">
+                <table id="table" class="hidden">
+                    <thead>
+                        <tr>
+                            <th>Nama</th>
+                            <th>Email</th>
+                            <th>Peran</th>
+                            <th>Status</th>
+                            <th>Bergabung</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+            </div>
+            <p id="empty" class="empty hidden">Tidak ada user yang cocok.</p>
+            <div id="pagination" class="pagination"></div>
+        </section>
+    </main>
+
+    <div id="modal" class="modal-backdrop hidden">
+        <div class="modal">
+            <h2>Detail User</h2>
+            <div id="modal-body"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-light" id="btn-close">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const me = Auth.user();
+        const state = { page: 1, limit: 10 };
+        let users = [];
+
+        function formatDateTime(value) {
+            return new Date(value).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+        }
+
+        async function loadUsers() {
+            $("loading").classList.remove("hidden");
+
+            const p = new URLSearchParams();
+            p.set("page", state.page);
+            p.set("limit", state.limit);
+            const search = $("f-search").value.trim();
+            if (search) p.set("search", search);
+            if ($("f-role").value) p.set("role", $("f-role").value);
+            if ($("f-active").value) p.set("is_active", $("f-active").value);
+            p.set("sort_by", $("f-sort-by").value);
+            p.set("sort_order", $("f-sort-order").value);
+
+            try {
+                const res = await api("/admin/users?" + p.toString());
+
+                if (res.data.length === 0 && state.page > 1 && res.total_pages > 0) {
+                    state.page = res.total_pages;
+                    await loadUsers();
+                    return;
+                }
+
+                users = res.data;
+                renderUsers(res);
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert($("alert"), msg);
+            } finally {
+                $("loading").classList.add("hidden");
+            }
+        }
+
+        function renderUsers(res) {
+            const hasData = users.length > 0;
+            $("table").classList.toggle("hidden", !hasData);
+            $("empty").classList.toggle("hidden", hasData);
+
+            $("tbody").innerHTML = users
+                .map((u) => {
+                    const isMe = u.id === me.id;
+
+                    const roleCell = isMe
+                        ? '<span class="badge badge-MEDIUM">' + u.role + "</span>"
+                        : '<select class="inline-select" data-action="role" data-id="' + u.id + '">' +
+                        '<option value="USER"' + (u.role === "USER" ? " selected" : "") + ">USER</option>" +
+                        '<option value="ADMIN"' + (u.role === "ADMIN" ? " selected" : "") + ">ADMIN</option>" +
+                        "</select>";
+
+                    const statusCell =
+                        '<span class="badge badge-' + (u.is_active ? "DONE" : "HIGH") + '">' + (u.is_active ? "Aktif" : "Nonaktif") + "</span>";
+
+                    const toggleBtn = isMe
+                        ? ""
+                        : '<button class="btn btn-light" data-action="status" data-id="' + u.id + '">' +
+                        (u.is_active ? "Nonaktifkan" : "Aktifkan") + "</button>";
+
+                    return (
+                        "<tr>" +
+                        "<td><strong>" + escapeHtml(u.name) + "</strong>" + (isMe ? ' <span class="muted">(kamu)</span>' : "") + "</td>" +
+                        "<td>" + escapeHtml(u.email) + "</td>" +
+                        "<td>" + roleCell + "</td>" +
+                        "<td>" + statusCell + "</td>" +
+                        "<td>" + formatDateTime(u.created_at) + "</td>" +
+                        '<td><div class="row-actions">' +
+                        '<button class="btn btn-light" data-action="detail" data-id="' + u.id + '">Detail</button>' +
+                        toggleBtn +
+                        "</div></td>" +
+                        "</tr>"
+                    );
+                })
+                .join("");
+
+            const totalPages = Math.max(res.total_pages, 1);
+            $("pagination").innerHTML =
+                '<button class="btn btn-light" id="prev"' + (res.page <= 1 ? " disabled" : "") + ">‹ Sebelumnya</button>" +
+                '<span class="muted">Halaman ' + res.page + " dari " + totalPages + " · total " + res.total + " user</span>" +
+                '<button class="btn btn-light" id="next"' + (res.page >= totalPages ? " disabled" : "") + ">Berikutnya ›</button>";
+
+            $("prev").addEventListener("click", () => { state.page--; loadUsers(); });
+            $("next").addEventListener("click", () => { state.page++; loadUsers(); });
+        }
+
+        async function showDetail(id) {
+            hideAlert($("alert"));
+            try {
+                const u = await api("/admin/users/" + id);
+                const s = u.task_summary;
+                $("modal-body").innerHTML =
+                    '<dl class="detail-list">' +
+                    "<dt>Nama</dt><dd>" + escapeHtml(u.name) + "</dd>" +
+                    "<dt>Email</dt><dd>" + escapeHtml(u.email) + "</dd>" +
+                    "<dt>Peran</dt><dd>" + u.role + "</dd>" +
+                    "<dt>Status</dt><dd>" + (u.is_active ? "Aktif" : "Nonaktif") + "</dd>" +
+                    "<dt>Bergabung</dt><dd>" + formatDateTime(u.created_at) + "</dd>" +
+                    "</dl>" +
+                    '<h2 class="section-title" style="margin-top:16px">Ringkasan Task</h2>' +
+                    '<div class="stats compact">' +
+                    '<div class="stat-card"><div class="label">Total</div><div class="value">' + s.total + "</div></div>" +
+                    '<div class="stat-card"><div class="label">To Do</div><div class="value">' + s.todo + "</div></div>" +
+                    '<div class="stat-card"><div class="label">In Progress</div><div class="value">' + s.in_progress + "</div></div>" +
+                    '<div class="stat-card"><div class="label">Selesai</div><div class="value">' + s.done + "</div></div>" +
+                    "</div>";
+                $("modal").classList.remove("hidden");
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+        }
+
+        $("btn-close").addEventListener("click", () => $("modal").classList.add("hidden"));
+
+        $("filter-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            state.page = 1;
+            loadUsers();
+        });
+
+        // Ubah peran lewat dropdown
+        $("tbody").addEventListener("change", async (e) => {
+            const sel = e.target.closest("select[data-action='role']");
+            if (!sel) return;
+
+            const id = Number(sel.dataset.id);
+            const user = users.find((u) => u.id === id);
+            if (!user) return;
+
+            const newRole = sel.value;
+            const okRole = await confirmDialog({
+                title: "Ubah peran?",
+                message: 'Peran "' + user.name + '" akan diubah menjadi ' + newRole + ".",
+                confirmText: "Ya, ubah",
+                icon: newRole === "ADMIN" ? "👑" : "🙂",
+            });
+            if (!okRole) {
+                sel.value = user.role;
+                return;
+            }
+
+            try {
+                await api("/admin/users/" + id + "/role", { method: "PATCH", body: { role: newRole } });
+                showAlert($("alert"), "Peran " + user.name + " diubah menjadi " + newRole + ".", "success");
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+            await loadUsers();
+        });
+
+        // Detail user, serta aktifkan / nonaktifkan akun
+        $("tbody").addEventListener("click", async (e) => {
+            const btn = e.target.closest("button[data-action]");
+            if (!btn) return;
+
+            const id = Number(btn.dataset.id);
+            const user = users.find((u) => u.id === id);
+            if (!user) return;
+
+            if (btn.dataset.action === "detail") {
+                showDetail(id);
+                return;
+            }
+
+            if (btn.dataset.action === "status") {
+                const activate = !user.is_active;
+                const okStatus = await confirmDialog(
+                    activate
+                        ? {
+                            title: "Aktifkan akun?",
+                            message: 'Akun "' + user.name + '" akan bisa login lagi.',
+                            confirmText: "Ya, aktifkan",
+                            icon: "🎉",
+                        }
+                        : {
+                            title: "Nonaktifkan akun?",
+                            message: '"' + user.name + '" tidak akan bisa login dan token lamanya langsung ditolak.',
+                            confirmText: "Ya, nonaktifkan",
+                            icon: "😴",
+                            danger: true,
+                        }
+                );
+                if (!okStatus) return;
+
+                try {
+                    await api("/admin/users/" + id + "/status", { method: "PATCH", body: { is_active: activate } });
+                    showAlert($("alert"), "Akun " + user.name + (activate ? " diaktifkan." : " dinonaktifkan."), "success");
+                } catch (err) {
+                    showAlert($("alert"), err.message);
+                }
+                await loadUsers();
+            }
+        });
+
+        if (requireRole("ADMIN")) {
+            renderNav("admin-users");
+            loadUsers();
+        }
+    </script>
+</body>
+
+</html>

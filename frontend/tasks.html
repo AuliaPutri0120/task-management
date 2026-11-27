@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <div class="page-header">
+            <h1>Task</h1>
+            <button class="btn" id="btn-add">+ Tambah Task</button>
+        </div>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <form id="filter-form" class="toolbar">
+            <input type="search" id="f-search" placeholder="Cari judul task...">
+            <select id="f-status">
+                <option value="">Semua status</option>
+                <option value="TODO">To Do</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="DONE">Selesai</option>
+            </select>
+            <select id="f-priority">
+                <option value="">Semua prioritas</option>
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+            </select>
+            <select id="f-category"></select>
+            <select id="f-sort-by">
+                <option value="created_at">Urut: Dibuat</option>
+                <option value="due_date">Urut: Deadline</option>
+                <option value="title">Urut: Judul</option>
+            </select>
+            <select id="f-sort-order">
+                <option value="desc">Menurun</option>
+                <option value="asc">Menaik</option>
+            </select>
+            <button type="submit" class="btn btn-light">Terapkan</button>
+        </form>
+
+        <section class="panel">
+            <p id="loading" class="muted">Memuat data...</p>
+            <div class="table-wrap">
+                <table id="table" class="hidden">
+                    <thead>
+                        <tr>
+                            <th>Judul</th>
+                            <th>Kategori</th>
+                            <th>Prioritas</th>
+                            <th>Status</th>
+                            <th>Deadline</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+            </div>
+            <p id="empty" class="empty hidden">Tidak ada task yang cocok.</p>
+            <div id="pagination" class="pagination"></div>
+        </section>
+    </main>
+
+    <div id="modal" class="modal-backdrop hidden">
+        <div class="modal">
+            <h2 id="modal-title">Tambah Task</h2>
+            <div id="modal-alert" class="alert hidden"></div>
+            <form id="task-form">
+                <div class="field">
+                    <label for="m-title">Judul</label>
+                    <input type="text" id="m-title" maxlength="200" required>
+                </div>
+                <div class="field">
+                    <label for="m-description">Deskripsi (opsional)</label>
+                    <textarea id="m-description"></textarea>
+                </div>
+                <div class="field">
+                    <label for="m-category">Kategori</label>
+                    <select id="m-category"></select>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label for="m-priority">Prioritas</label>
+                        <select id="m-priority">
+                            <option value="LOW">Low</option>
+                            <option value="MEDIUM" selected>Medium</option>
+                            <option value="HIGH">High</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="m-status">Status</label>
+                        <select id="m-status">
+                            <option value="TODO" selected>To Do</option>
+                            <option value="IN_PROGRESS">In Progress</option>
+                            <option value="DONE">Selesai</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="m-due">Deadline (opsional)</label>
+                    <input type="date" id="m-due">
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-light" id="btn-cancel">Batal</button>
+                    <button type="submit" class="btn" id="btn-save">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const state = { page: 1, limit: 10 };
+        let categories = [];
+        let tasks = [];
+        let editingId = null;
+
+        function fillCategoryOptions() {
+            const opts = categories
+                .map((c) => '<option value="' + c.id + '">' + escapeHtml(c.name) + "</option>")
+                .join("");
+            $("f-category").innerHTML = '<option value="">Semua kategori</option>' + opts;
+            $("m-category").innerHTML = '<option value="">Tanpa kategori</option>' + opts;
+        }
+
+        function categoryName(id) {
+            const c = categories.find((x) => x.id === id);
+            return c ? escapeHtml(c.name) : "-";
+        }
+
+        async function loadTasks() {
+            hideAlert($("alert"));
+            $("loading").classList.remove("hidden");
+
+            const p = new URLSearchParams();
+            p.set("page", state.page);
+            p.set("limit", state.limit);
+            const search = $("f-search").value.trim();
+            if (search) p.set("search", search);
+            if ($("f-status").value) p.set("status", $("f-status").value);
+            if ($("f-priority").value) p.set("priority", $("f-priority").value);
+            if ($("f-category").value) p.set("category_id", $("f-category").value);
+            p.set("sort_by", $("f-sort-by").value);
+            p.set("sort_order", $("f-sort-order").value);
+
+            try {
+                const res = await api("/tasks?" + p.toString());
+
+                // Halaman terakhir kosong setelah hapus: mundur satu halaman
+                if (res.data.length === 0 && state.page > 1 && res.total_pages > 0) {
+                    state.page = res.total_pages;
+                    await loadTasks();
+                    return;
+                }
+
+                tasks = res.data;
+                renderTasks(res);
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert($("alert"), msg);
+            } finally {
+                $("loading").classList.add("hidden");
+            }
+        }
+
+        function renderTasks(res) {
+            const hasData = tasks.length > 0;
+            $("table").classList.toggle("hidden", !hasData);
+            $("empty").classList.toggle("hidden", hasData);
+
+            $("tbody").innerHTML = tasks
+                .map(
+                    (t) =>
+                        "<tr>" +
+                        "<td><strong>" + escapeHtml(t.title) + "</strong></td>" +
+                        "<td>" + categoryName(t.category_id) + "</td>" +
+                        '<td><span class="badge badge-' + t.priority + '">' + t.priority + "</span></td>" +
+                        '<td><span class="badge badge-' + t.status + '">' + t.status.replace("_", " ") + "</span></td>" +
+                        "<td>" + formatDate(t.due_date) + "</td>" +
+                        '<td><div class="row-actions">' +
+                        '<button class="btn btn-light" data-action="edit" data-id="' + t.id + '">Edit</button>' +
+                        '<button class="btn btn-light" data-action="delete" data-id="' + t.id + '">Hapus</button>' +
+                        "</div></td>" +
+                        "</tr>"
+                )
+                .join("");
+
+            const totalPages = Math.max(res.total_pages, 1);
+            $("pagination").innerHTML =
+                '<button class="btn btn-light" id="prev"' + (res.page <= 1 ? " disabled" : "") + ">‹ Sebelumnya</button>" +
+                '<span class="muted">Halaman ' + res.page + " dari " + totalPages + " · total " + res.total + " task</span>" +
+                '<button class="btn btn-light" id="next"' + (res.page >= totalPages ? " disabled" : "") + ">Berikutnya ›</button>";
+
+            $("prev").addEventListener("click", () => { state.page--; loadTasks(); });
+            $("next").addEventListener("click", () => { state.page++; loadTasks(); });
+        }
+
+        function openModal(task) {
+            editingId = task ? task.id : null;
+            $("modal-title").textContent = task ? "Ubah Task" : "Tambah Task";
+            hideAlert($("modal-alert"));
+            $("m-title").value = task ? task.title : "";
+            $("m-description").value = task && task.description ? task.description : "";
+            $("m-category").value = task && task.category_id ? String(task.category_id) : "";
+            $("m-priority").value = task ? task.priority : "MEDIUM";
+            $("m-status").value = task ? task.status : "TODO";
+            $("m-due").value = task && task.due_date ? task.due_date : "";
+            $("modal").classList.remove("hidden");
+            $("m-title").focus();
+        }
+
+        function closeModal() {
+            $("modal").classList.add("hidden");
+        }
+
+        $("btn-add").addEventListener("click", () => openModal(null));
+        $("btn-cancel").addEventListener("click", closeModal);
+
+        $("filter-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            state.page = 1;
+            loadTasks();
+        });
+
+        $("tbody").addEventListener("click", async (e) => {
+            const btn = e.target.closest("button[data-action]");
+            if (!btn) return;
+            const id = Number(btn.dataset.id);
+            const task = tasks.find((t) => t.id === id);
+            if (!task) return;
+
+            if (btn.dataset.action === "edit") {
+                openModal(task);
+                return;
+            }
+
+                  const ok = await confirmDialog({
+                title: "Hapus task ini?",
+                message: 'Task "' + task.title + '" akan dihapus. Tindakan ini tidak bisa dibatalkan.',
+                confirmText: "Ya, hapus",
+                icon: "🗑️",
+                danger: true,
+            });
+            if (!ok) return;
+            try {
+                await api("/tasks/" + id, { method: "DELETE" });
+                showAlert($("alert"), "Task dihapus.", "success");
+                await loadTasks();
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+        });
+
+        $("task-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert($("modal-alert"));
+
+            const body = {
+                title: $("m-title").value.trim(),
+                description: $("m-description").value.trim() || null,
+                category_id: $("m-category").value ? Number($("m-category").value) : null,
+                priority: $("m-priority").value,
+                status: $("m-status").value,
+                due_date: $("m-due").value || null,
+            };
+
+            const btn = $("btn-save");
+            btn.disabled = true;
+            btn.textContent = "Menyimpan...";
+
+            try {
+                if (editingId) {
+                    await api("/tasks/" + editingId, { method: "PUT", body: body });
+                } else {
+                    await api("/tasks", { method: "POST", body: body });
+                }
+                closeModal();
+                showAlert($("alert"), editingId ? "Task diperbarui." : "Task ditambahkan.", "success");
+                await loadTasks();
+            } catch (err) {
+                showAlert($("modal-alert"), err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Simpan";
+            }
+        });
+
+        async function init() {
+            try {
+                categories = await api("/categories");
+                fillCategoryOptions();
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+            await loadTasks();
+        }
+
+        if (requireRole("USER")) {
+            renderNav("tasks");
+            init();
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daftar - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="auth-page">
+    <main class="auth-card">
+        <h1>Buat Akun</h1>
+        <p class="muted">Daftar untuk mulai mengelola tugasmu</p>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <form id="register-form">
+            <div class="field">
+                <label for="name">Nama</label>
+                <input type="text" id="name" maxlength="100" placeholder="Nama lengkap" required>
+            </div>
+            <div class="field">
+                <label for="email">Email</label>
+                <input type="email" id="email" placeholder="nama@email.com" required>
+            </div>
+            <div class="field">
+                <label for="password">Password</label>
+                <input type="password" id="password" minlength="6" placeholder="Minimal 6 karakter" required>
+            </div>
+            <div class="field">
+                <label for="confirm">Ulangi Password</label>
+                <input type="password" id="confirm" placeholder="Ulangi password" required>
+            </div>
+            <button type="submit" id="btn-submit" class="btn btn-block">Daftar</button>
+        </form>
+
+        <p class="auth-footer">Sudah punya akun? <a href="login.html">Masuk</a></p>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script>
+        const form = document.getElementById("register-form");
+        const alertBox = document.getElementById("alert");
+        const btn = document.getElementById("btn-submit");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert(alertBox);
+
+            const password = document.getElementById("password").value;
+            if (password !== document.getElementById("confirm").value) {
+                showAlert(alertBox, "Password dan ulangi password tidak sama.");
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = "Memproses...";
+
+            try {
+                // Sengaja tidak mengirim role: backend selalu menetapkan USER
+                await api("/auth/register", {
+                    method: "POST",
+                    auth: false,
+                    body: {
+                        name: document.getElementById("name").value.trim(),
+                        email: document.getElementById("email").value.trim(),
+                        password: password,
+                    },
+                });
+                showAlert(alertBox, "Registrasi berhasil! Mengarahkan ke halaman login...", "success");
+                setTimeout(() => { window.location.href = "login.html"; }, 1500);
+            } catch (err) {
+                showAlert(alertBox, err.message);
+                btn.disabled = false;
+                btn.textContent = "Daftar";
+            }
+        });
+    </script>
+</body>
+
+</html>

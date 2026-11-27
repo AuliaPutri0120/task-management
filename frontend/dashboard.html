@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <h1>Dashboard</h1>
+
+        <div id="alert" class="alert hidden"></div>
+        <p id="loading" class="muted">Memuat data...</p>
+
+        <div id="content" class="hidden">
+            <section class="stats">
+                <div class="stat-card">
+                    <div class="label">Total Task</div>
+                    <div class="value" id="total">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">To Do</div>
+                    <div class="value" id="todo">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">In Progress</div>
+                    <div class="value" id="in-progress">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Selesai</div>
+                    <div class="value" id="done">0</div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Mendekati Deadline</h2>
+                <div id="upcoming"></div>
+            </section>
+
+            <section class="panel">
+                <h2>Task Terbaru</h2>
+                <div id="recent"></div>
+            </section>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        function taskItem(t) {
+            return (
+                '<div class="task-item">' +
+                "<div>" +
+                '<div class="title">' + escapeHtml(t.title) + "</div>" +
+                '<div class="meta">Deadline: ' + formatDate(t.due_date) + "</div>" +
+                "</div>" +
+                "<div>" +
+                '<span class="badge badge-' + t.priority + '">' + t.priority + "</span>" +
+                '<span class="badge badge-' + t.status + '">' + t.status.replace("_", " ") + "</span>" +
+                "</div>" +
+                "</div>"
+            );
+        }
+
+        function renderList(id, tasks, emptyText) {
+            document.getElementById(id).innerHTML =
+                tasks.length > 0 ? tasks.map(taskItem).join("") : '<p class="empty">' + emptyText + "</p>";
+        }
+
+        async function loadDashboard() {
+            const alertBox = document.getElementById("alert");
+            try {
+                const d = await api("/dashboard");
+                document.getElementById("total").textContent = d.total_tasks;
+                document.getElementById("todo").textContent = d.todo;
+                document.getElementById("in-progress").textContent = d.in_progress;
+                document.getElementById("done").textContent = d.done;
+                renderList("upcoming", d.upcoming_tasks, "Tidak ada task dengan deadline mendekat.");
+                renderList("recent", d.recent_tasks, "Belum ada task.");
+                document.getElementById("content").classList.remove("hidden");
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert(alertBox, msg);
+            } finally {
+                document.getElementById("loading").classList.add("hidden");
+            }
+        }
+
+        if (requireRole("USER")) {
+            renderNav("dashboard");
+            loadDashboard();
+        }
+    </script>
+</body>
+
+</html>

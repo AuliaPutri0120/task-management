@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kategori - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <div class="page-header">
+            <h1>Kategori</h1>
+            <button class="btn" id="btn-add">+ Tambah Kategori</button>
+        </div>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <section class="panel">
+            <p id="loading" class="muted">Memuat data...</p>
+            <div class="table-wrap">
+                <table id="table" class="hidden">
+                    <thead>
+                        <tr>
+                            <th>Nama</th>
+                            <th>Dibuat</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+            </div>
+            <p id="empty" class="empty hidden">Belum ada kategori.</p>
+        </section>
+    </main>
+
+    <div id="modal" class="modal-backdrop hidden">
+        <div class="modal">
+            <h2 id="modal-title">Tambah Kategori</h2>
+            <div id="modal-alert" class="alert hidden"></div>
+            <form id="category-form">
+                <div class="field">
+                    <label for="m-name">Nama kategori</label>
+                    <input type="text" id="m-name" maxlength="100" required>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-light" id="btn-cancel">Batal</button>
+                    <button type="submit" class="btn" id="btn-save">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        let categories = [];
+        let editingId = null;
+
+        function formatDateTime(value) {
+            return new Date(value).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+        }
+
+        async function loadCategories() {
+            hideAlert($("alert"));
+            $("loading").classList.remove("hidden");
+            try {
+                categories = await api("/categories");
+                const hasData = categories.length > 0;
+                $("table").classList.toggle("hidden", !hasData);
+                $("empty").classList.toggle("hidden", hasData);
+                $("tbody").innerHTML = categories
+                    .map(
+                        (c) =>
+                            "<tr>" +
+                            "<td><strong>" + escapeHtml(c.name) + "</strong></td>" +
+                            "<td>" + formatDateTime(c.created_at) + "</td>" +
+                            '<td><div class="row-actions">' +
+                            '<button class="btn btn-light" data-action="edit" data-id="' + c.id + '">Edit</button>' +
+                            '<button class="btn btn-light" data-action="delete" data-id="' + c.id + '">Hapus</button>' +
+                            "</div></td>" +
+                            "</tr>"
+                    )
+                    .join("");
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert($("alert"), msg);
+            } finally {
+                $("loading").classList.add("hidden");
+            }
+        }
+
+        function openModal(category) {
+            editingId = category ? category.id : null;
+            $("modal-title").textContent = category ? "Ubah Kategori" : "Tambah Kategori";
+            hideAlert($("modal-alert"));
+            $("m-name").value = category ? category.name : "";
+            $("modal").classList.remove("hidden");
+            $("m-name").focus();
+        }
+
+        function closeModal() {
+            $("modal").classList.add("hidden");
+        }
+
+        $("btn-add").addEventListener("click", () => openModal(null));
+        $("btn-cancel").addEventListener("click", closeModal);
+
+        $("tbody").addEventListener("click", async (e) => {
+            const btn = e.target.closest("button[data-action]");
+            if (!btn) return;
+            const id = Number(btn.dataset.id);
+            const category = categories.find((c) => c.id === id);
+            if (!category) return;
+
+            if (btn.dataset.action === "edit") {
+                openModal(category);
+                return;
+            }
+
+            const ok = await confirmDialog({
+                title: "Hapus kategori?",
+                message: 'Kategori "' + category.name + '" akan dihapus. Task di dalamnya tidak ikut terhapus, hanya jadi tanpa kategori.',
+                confirmText: "Ya, hapus",
+                icon: "🏷️",
+                danger: true,
+            });
+            if (!ok) return;
+
+            try {
+                await api("/categories/" + id, { method: "DELETE" });
+                showAlert($("alert"), "Kategori dihapus.", "success");
+                await loadCategories();
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+        });
+
+        $("category-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert($("modal-alert"));
+
+            const body = { name: $("m-name").value.trim() };
+            const btn = $("btn-save");
+            btn.disabled = true;
+            btn.textContent = "Menyimpan...";
+
+            try {
+                if (editingId) {
+                    await api("/categories/" + editingId, { method: "PUT", body: body });
+                } else {
+                    await api("/categories", { method: "POST", body: body });
+                }
+                closeModal();
+                showAlert($("alert"), editingId ? "Kategori diperbarui." : "Kategori ditambahkan.", "success");
+                await loadCategories();
+            } catch (err) {
+                showAlert($("modal-alert"), err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Simpan";
+            }
+        });
+
+        if (requireRole("USER")) {
+            renderNav("categories");
+            loadCategories();
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Admin - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <h1>Dashboard Admin</h1>
+
+        <div id="alert" class="alert hidden"></div>
+        <p id="loading" class="muted">Memuat data...</p>
+
+        <div id="content" class="hidden">
+            <h2 class="section-title">Pengguna</h2>
+            <section class="stats">
+                <div class="stat-card">
+                    <div class="label">Total User</div>
+                    <div class="value" id="total-users">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">User Aktif</div>
+                    <div class="value" id="active-users">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">User Nonaktif</div>
+                    <div class="value" id="inactive-users">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Admin</div>
+                    <div class="value" id="total-admins">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Baru 7 Hari</div>
+                    <div class="value" id="new-users">0</div>
+                </div>
+            </section>
+
+            <h2 class="section-title">Task (semua user)</h2>
+            <section class="stats">
+                <div class="stat-card">
+                    <div class="label">Total Task</div>
+                    <div class="value" id="total-tasks">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">To Do</div>
+                    <div class="value" id="todo">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">In Progress</div>
+                    <div class="value" id="in-progress">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Selesai</div>
+                    <div class="value" id="done">0</div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>User Terbaru</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Nama</th>
+                                <th>Email</th>
+                                <th>Peran</th>
+                                <th>Status</th>
+                                <th>Bergabung</th>
+                            </tr>
+                        </thead>
+                        <tbody id="latest"></tbody>
+                    </table>
+                </div>
+                <p id="latest-empty" class="empty hidden">Belum ada user.</p>
+            </section>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+
+        function formatDateTime(value) {
+            return new Date(value).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+        }
+
+        async function loadDashboard() {
+            try {
+                const d = await api("/admin/dashboard");
+                $("total-users").textContent = d.total_users;
+                $("active-users").textContent = d.active_users;
+                $("inactive-users").textContent = d.inactive_users;
+                $("total-admins").textContent = d.total_admins;
+                $("new-users").textContent = d.new_users_last_7_days;
+                $("total-tasks").textContent = d.total_tasks;
+                $("todo").textContent = d.todo;
+                $("in-progress").textContent = d.in_progress;
+                $("done").textContent = d.done;
+
+                const users = d.latest_users || [];
+                $("latest-empty").classList.toggle("hidden", users.length > 0);
+                $("latest").innerHTML = users
+                    .map(
+                        (u) =>
+                            "<tr>" +
+                            "<td><strong>" + escapeHtml(u.name) + "</strong></td>" +
+                            "<td>" + escapeHtml(u.email) + "</td>" +
+                            '<td><span class="badge badge-' + (u.role === "ADMIN" ? "MEDIUM" : "LOW") + '">' + u.role + "</span></td>" +
+                            '<td><span class="badge badge-' + (u.is_active ? "DONE" : "HIGH") + '">' + (u.is_active ? "Aktif" : "Nonaktif") + "</span></td>" +
+                            "<td>" + formatDateTime(u.created_at) + "</td>" +
+                            "</tr>"
+                    )
+                    .join("");
+
+                $("content").classList.remove("hidden");
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert($("alert"), msg);
+            } finally {
+                $("loading").classList.add("hidden");
+            }
+        }
+
+        if (requireRole("ADMIN")) {
+            renderNav("admin-dashboard");
+            loadDashboard();
+        }
+    </script>
+</body>
+
+</html>

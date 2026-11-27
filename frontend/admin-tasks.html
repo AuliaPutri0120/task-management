@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoring Task - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header id="nav"></header>
+
+    <main class="container">
+        <div class="page-header">
+            <h1>Monitoring Task</h1>
+            <span class="muted">Lihat semua task · hapus hanya untuk moderasi</span>
+        </div>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <form id="filter-form" class="toolbar">
+            <input type="search" id="f-search" placeholder="Cari judul task...">
+            <select id="f-user"></select>
+            <select id="f-status">
+                <option value="">Semua status</option>
+                <option value="TODO">To Do</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="DONE">Selesai</option>
+            </select>
+            <select id="f-priority">
+                <option value="">Semua prioritas</option>
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+            </select>
+            <select id="f-sort-by">
+                <option value="created_at">Urut: Dibuat</option>
+                <option value="due_date">Urut: Deadline</option>
+                <option value="title">Urut: Judul</option>
+            </select>
+            <select id="f-sort-order">
+                <option value="desc">Menurun</option>
+                <option value="asc">Menaik</option>
+            </select>
+            <button type="submit" class="btn btn-light">Terapkan</button>
+        </form>
+
+        <section class="panel">
+            <p id="loading" class="muted">Memuat data...</p>
+            <div class="table-wrap">
+                <table id="table" class="hidden">
+                    <thead>
+                        <tr>
+                            <th>Judul</th>
+                            <th>Pemilik</th>
+                            <th>Prioritas</th>
+                            <th>Status</th>
+                            <th>Deadline</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+            </div>
+            <p id="empty" class="empty hidden">Tidak ada task yang cocok.</p>
+            <div id="pagination" class="pagination"></div>
+        </section>
+    </main>
+
+    <div id="modal" class="modal-backdrop hidden">
+        <div class="modal">
+            <h2>Detail Task</h2>
+            <div id="modal-body"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-danger" id="btn-delete-detail">Hapus Task</button>
+                <button type="button" class="btn btn-light" id="btn-close">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/layout.js"></script>
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const state = { page: 1, limit: 10 };
+        let tasks = [];
+        let currentDetail = null;
+
+        function formatDateTime(value) {
+            return new Date(value).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+        }
+
+        function closeModal() {
+            $("modal").classList.add("hidden");
+            currentDetail = null;
+        }
+
+        async function loadUserOptions() {
+            try {
+                const res = await api("/admin/users?limit=100&sort_by=name&sort_order=asc");
+                $("f-user").innerHTML =
+                    '<option value="">Semua user</option>' +
+                    res.data.map((u) => '<option value="' + u.id + '">' + escapeHtml(u.name) + "</option>").join("");
+            } catch (err) {
+                $("f-user").innerHTML = '<option value="">Semua user</option>';
+            }
+        }
+
+        async function loadTasks() {
+            $("loading").classList.remove("hidden");
+
+            const p = new URLSearchParams();
+            p.set("page", state.page);
+            p.set("limit", state.limit);
+            const search = $("f-search").value.trim();
+            if (search) p.set("search", search);
+            if ($("f-user").value) p.set("user_id", $("f-user").value);
+            if ($("f-status").value) p.set("status", $("f-status").value);
+            if ($("f-priority").value) p.set("priority", $("f-priority").value);
+            p.set("sort_by", $("f-sort-by").value);
+            p.set("sort_order", $("f-sort-order").value);
+
+            try {
+                const res = await api("/admin/tasks?" + p.toString());
+
+                // Halaman terakhir kosong setelah hapus: mundur satu halaman
+                if (res.data.length === 0 && state.page > 1 && res.total_pages > 0) {
+                    state.page = res.total_pages;
+                    await loadTasks();
+                    return;
+                }
+
+                tasks = res.data;
+                renderTasks(res);
+            } catch (err) {
+                const msg = err.status === 403 ? "Kamu tidak punya akses ke halaman ini." : err.message;
+                showAlert($("alert"), msg);
+            } finally {
+                $("loading").classList.add("hidden");
+            }
+        }
+
+        function renderTasks(res) {
+            const hasData = tasks.length > 0;
+            $("table").classList.toggle("hidden", !hasData);
+            $("empty").classList.toggle("hidden", hasData);
+
+            $("tbody").innerHTML = tasks
+                .map(
+                    (t) =>
+                        "<tr>" +
+                        "<td><strong>" + escapeHtml(t.title) + "</strong></td>" +
+                        "<td>" + escapeHtml(t.owner_name) + "</td>" +
+                        '<td><span class="badge badge-' + t.priority + '">' + t.priority + "</span></td>" +
+                        '<td><span class="badge badge-' + t.status + '">' + t.status.replace("_", " ") + "</span></td>" +
+                        "<td>" + formatDate(t.due_date) + "</td>" +
+                        '<td><div class="row-actions">' +
+                        '<button class="btn btn-light" data-action="detail" data-id="' + t.id + '">Detail</button>' +
+                        '<button class="btn btn-light" data-action="delete" data-id="' + t.id + '">Hapus</button>' +
+                        "</div></td>" +
+                        "</tr>"
+                )
+                .join("");
+
+            const totalPages = Math.max(res.total_pages, 1);
+            $("pagination").innerHTML =
+                '<button class="btn btn-light" id="prev"' + (res.page <= 1 ? " disabled" : "") + ">‹ Sebelumnya</button>" +
+                '<span class="muted">Halaman ' + res.page + " dari " + totalPages + " · total " + res.total + " task</span>" +
+                '<button class="btn btn-light" id="next"' + (res.page >= totalPages ? " disabled" : "") + ">Berikutnya ›</button>";
+
+            $("prev").addEventListener("click", () => { state.page--; loadTasks(); });
+            $("next").addEventListener("click", () => { state.page++; loadTasks(); });
+        }
+
+        async function showDetail(id) {
+            hideAlert($("alert"));
+            try {
+                const t = await api("/admin/tasks/" + id);
+                currentDetail = t;
+                $("modal-body").innerHTML =
+                    '<dl class="detail-list">' +
+                    "<dt>Judul</dt><dd><strong>" + escapeHtml(t.title) + "</strong></dd>" +
+                    "<dt>Pemilik</dt><dd>" + escapeHtml(t.owner_name) + "</dd>" +
+                    "<dt>Deskripsi</dt><dd>" + (t.description ? escapeHtml(t.description) : '<span class="muted">-</span>') + "</dd>" +
+                    '<dt>Prioritas</dt><dd><span class="badge badge-' + t.priority + '">' + t.priority + "</span></dd>" +
+                    '<dt>Status</dt><dd><span class="badge badge-' + t.status + '">' + t.status.replace("_", " ") + "</span></dd>" +
+                    "<dt>Deadline</dt><dd>" + formatDate(t.due_date) + "</dd>" +
+                    "<dt>Dibuat</dt><dd>" + formatDateTime(t.created_at) + "</dd>" +
+                    "</dl>";
+                $("modal").classList.remove("hidden");
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+        }
+
+        // Hapus task (moderasi): selalu minta konfirmasi dulu
+        async function deleteTask(id, title, owner) {
+            const ok = await confirmDialog({
+                title: "Hapus task ini?",
+                message: 'Task "' + title + '" milik ' + owner + " akan terhapus permanen dan pemiliknya tidak bisa melihatnya lagi.",
+                confirmText: "Ya, hapus",
+                icon: "🗑️",
+                danger: true,
+            });
+            if (!ok) return;
+
+            closeModal();
+            hideAlert($("alert"));
+            try {
+                await api("/admin/tasks/" + id, { method: "DELETE" });
+                showAlert($("alert"), 'Task "' + title + '" dihapus.', "success");
+                await loadTasks();
+            } catch (err) {
+                showAlert($("alert"), err.message);
+            }
+        }
+
+        $("btn-close").addEventListener("click", closeModal);
+
+        $("btn-delete-detail").addEventListener("click", () => {
+            if (currentDetail) deleteTask(currentDetail.id, currentDetail.title, currentDetail.owner_name);
+        });
+
+        $("filter-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            state.page = 1;
+            loadTasks();
+        });
+
+        $("tbody").addEventListener("click", (e) => {
+            const btn = e.target.closest("button[data-action]");
+            if (!btn) return;
+
+            const id = Number(btn.dataset.id);
+            if (btn.dataset.action === "detail") {
+                showDetail(id);
+                return;
+            }
+
+            const task = tasks.find((t) => t.id === id);
+            if (task) deleteTask(task.id, task.title, task.owner_name);
+        });
+
+        async function init() {
+            await loadUserOptions();
+            await loadTasks();
+        }
+
+        if (requireRole("ADMIN")) {
+            renderNav("admin-tasks");
+            init();
+        }
+    </script>
+</body>
+
+</html>

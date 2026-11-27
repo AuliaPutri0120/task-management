@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Task Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="auth-page">
+    <main class="auth-card">
+        <h1>Task Management</h1>
+        <p class="muted">Masuk ke akun kamu</p>
+
+        <div id="alert" class="alert hidden"></div>
+
+        <form id="login-form">
+            <div class="field">
+                <label for="email">Email</label>
+                <input type="email" id="email" placeholder="nama@email.com" required>
+            </div>
+            <div class="field">
+                <label for="password">Password</label>
+                <input type="password" id="password" placeholder="Password" required>
+            </div>
+            <button type="submit" id="btn-submit" class="btn btn-block">Masuk</button>
+        </form>
+
+        <p class="auth-footer">Belum punya akun? <a href="register.html">Daftar</a></p>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script>
+        const form = document.getElementById("login-form");
+        const alertBox = document.getElementById("alert");
+        const btn = document.getElementById("btn-submit");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert(alertBox);
+            btn.disabled = true;
+            btn.textContent = "Memproses...";
+
+            try {
+                const data = await api("/auth/login", {
+                    method: "POST",
+                    auth: false,
+                    body: {
+                        email: document.getElementById("email").value.trim(),
+                        password: document.getElementById("password").value,
+                    },
+                });
+                Auth.save(data.token, data.user);
+                redirectByRole(data.user.role);
+            } catch (err) {
+                showAlert(alertBox, err.message);
+                btn.disabled = false;
+                btn.textContent = "Masuk";
+            }
+        });
+    </script>
+</body>
+
+</html>
